@@ -14,7 +14,7 @@ plistlib.dump({
     'UIBackgroundModes': ['audio', 'fetch', 'processing'], 'BGTaskSchedulerPermittedIdentifiers': ['com.mymculture.rubystore.refresh', 'com.mymculture.rubystore.renew'],
     'NSLocalNetworkUsageDescription': 'RubyStore talks to this iPhone itself over the local network, to pair with it and install your apps.', 'NSBonjourServices': ['_remotepairing-pairable-host._tcp', '_remotepairing._tcp', '_rubystore._tcp'],
     'NSAppTransportSecurity': {'NSAllowsArbitraryLoads': True, 'NSAllowsLocalNetworking': True}, 'LSApplicationQueriesSchemes': ['localdevvpn', 'shadowrocket', 'stosvpn'], 'ITSAppUsesNonExemptEncryption': False,
-    'CFBundleURLTypes': [{'CFBundleURLName': 'com.mymculture.rubystore', 'CFBundleTypeRole': 'Editor', 'CFBundleURLSchemes': ['rubystore']}], 'LSSupportsOpeningDocumentsInPlace': True,
+    'CFBundleURLTypes': [{'CFBundleURLName': 'com.mymculture.rubystore', 'CFBundleTypeRole': 'Editor', 'CFBundleURLSchemes': ['rubystore']}], 'LSSupportsOpeningDocumentsInPlace': False,
     'CFBundleDocumentTypes': [D('App', ['com.apple.itunes.ipa', 'com.opa334.trollstore.tipa', 'public.zip-archive']), D('Certificate', ['com.rsa.pkcs-12', 'com.apple.mobileprovision']), D('Pairing file', ['com.mymculture.rubystore.pairing', 'com.mymculture.rubystore.pairing2'])],
     'UTImportedTypeDeclarations': [T('com.apple.itunes.ipa', 'iOS App', ['ipa']), T('com.opa334.trollstore.tipa', 'iOS App', ['tipa']), T('com.apple.mobileprovision', 'Provisioning Profile', ['mobileprovision', 'provisionprofile']), T('com.mymculture.rubystore.pairing', 'Pairing File', ['mobiledevicepairing']), T('com.mymculture.rubystore.pairing2', 'Pairing File', ['mobiledevicepair'])],
 }, open(out, 'wb'))

@@ -96,4 +96,9 @@ def an_app_for_several_chips():
     if not os.path.exists(src): print('       (not here)'); return
     setup(); s = add('Dev'); pick(src); l = call('pick', kind='app')['added'][0]; k, f = signed(l, s); assert k['status'] == 'done' and f['main']['slices'] == [0x80000002, 0x8000000c], (k, f['main'].get('slices')); assert not [x for x in os.listdir(f['dir']) if '.part' in x or x.endswith('.fat')]
     pick(f'{WEB}/SaveSync.dylib'); t = call('pick', kind='tweak')['files']; k, f = signed(l, s, tweaks=t, glass='off', bundle='x.two'); assert k['status'] == 'done' and len(f['main']['slices']) == 2 and '@executable_path/Frameworks/SaveSync.dylib' in f['main']['dylibs'], k
+@test
+def one_app_id_gets_the_picker_fix():
+    b = open(f'{WEB}/Dev.mobileprovision', 'rb').read(); i, j = b.index(b'<?xml'), b.index(b'</plist>') + 8; d = plistlib.loads(b[i:j]); d['Entitlements']['application-identifier'] = 'DEVTEAM123.vip.store.one'; q = '/tmp/ruby/One.mobileprovision'; open(q, 'wb').write(b[:i] + plistlib.dumps(d) + b[j:])
+    setup(); pick(f'{WEB}/Dev.p12', q); s = call('pick', kind='cert')['signer']; l = app('Kite-Notes-2.4'); k, f = signed(l, s); assert k['status'] == 'done' and f['ents']['application-identifier'] == 'DEVTEAM123.vip.store.one' and 'RubyStore' not in f['info'], f['ents']
+    k, f = signed(l, s, fixes=True); assert f['info']['RubyStore']['Picker'] is True and 'RubyFix.dylib' in f['libs'], f['info'].get('RubyStore')
 run()

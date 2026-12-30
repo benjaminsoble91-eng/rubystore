@@ -35,6 +35,10 @@ static OSStatus k_get(CFDictionaryRef q, CFTypeRef *o) { if (!grouped(q)) return
 static OSStatus k_del(CFDictionaryRef q) { if (!grouped(q)) return SecItemDelete(q); RETRY(SecItemDelete(d)); }
 static OSStatus k_set(CFDictionaryRef q, CFDictionaryRef c) { if (!grouped(q) && !grouped(c)) return SecItemUpdate(q, c); CFDictionaryRef d = fixed(q, NO), e = fixed(c, NO); OSStatus r = SecItemUpdate(d, e); CFRelease(d); CFRelease(e); if (r == errSecMissingEntitlement) { d = fixed(q, YES); e = fixed(c, YES); r = SecItemUpdate(d, e); CFRelease(d); CFRelease(e); } return r; }
 
+// ---- file picker: under a certificate for one app ID, iOS hands over copies only ----
+static id (*o_pick)(id, SEL, NSArray *, BOOL); static id n_pick(id s, SEL c, NSArray *t, BOOL copy) { return o_pick(s, c, t, YES); }
+static id (*o_pick1)(id, SEL, NSArray *); static id n_pick1(id s, SEL c, NSArray *t) { return o_pick(s, NSSelectorFromString(@"initForOpeningContentTypes:asCopy:"), t, YES); }
+
 static id none(id s, SEL c) { return nil; }
 static id none1(id s, SEL c, id a) { return nil; }
 
@@ -44,6 +48,7 @@ __attribute__((constructor)) static void ruby_fix(void) {
     g_groups = d[@"Groups"]; g_old = d[@"OldTeam"]; g_new = d[@"Team"]; g_nocloud = [d[@"NoCloud"] boolValue];
     if (g_groups.count) { swizzle(NSFileManager.class, @selector(containerURLForSecurityApplicationGroupIdentifier:), (IMP)n_container, &o_container); swizzle(NSUserDefaults.class, @selector(initWithSuiteName:), (IMP)n_suite, &o_suite); }
     ruby_swap((void *)SecItemAdd, (void *)k_add); ruby_swap((void *)SecItemCopyMatching, (void *)k_get); ruby_swap((void *)SecItemDelete, (void *)k_del); ruby_swap((void *)SecItemUpdate, (void *)k_set);
+    if ([d[@"Picker"] boolValue]) { Class p = NSClassFromString(@"UIDocumentPickerViewController"); if (p) { swizzle(p, NSSelectorFromString(@"initForOpeningContentTypes:asCopy:"), (IMP)n_pick, &o_pick); if (o_pick) swizzle(p, NSSelectorFromString(@"initForOpeningContentTypes:"), (IMP)n_pick1, &o_pick1); } }
     if (g_nocloud) {   // asking for iCloud without its entitlement stops an app dead; "not signed in" does not
       Class ck = NSClassFromString(@"CKContainer"); if (ck) { Class m = object_getClass(ck); IMP o; swizzle(m, NSSelectorFromString(@"defaultContainer"), (IMP)none, &o); swizzle(m, NSSelectorFromString(@"containerWithIdentifier:"), (IMP)none1, &o); }
       IMP o; swizzle(NSFileManager.class, @selector(ubiquityIdentityToken), (IMP)none, &o); swizzle(NSFileManager.class, @selector(URLForUbiquityContainerIdentifier:), (IMP)none1, &o);

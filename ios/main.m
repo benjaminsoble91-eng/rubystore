@@ -46,7 +46,9 @@ static RSPicker *picking;
 - (void)end:(NSArray *)files { uint64_t t = self.token; self.token = 0; if (picking == self) picking = nil; if (t) say_ok(t, @{ @"files": files }); }
 - (void)fail:(NSString *)w { uint64_t t = self.token; self.token = 0; if (picking == self) picking = nil; if (t) say_no(t, w); }
 - (void)files {
-  UIDocumentPickerViewController *p = [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:[self.kind isEqual:@"image"] ? @[ UTTypeImage ] : [self.kind isEqual:@"tweak"] ? @[ UTTypeItem, UTTypeFolder ] : @[ UTTypeItem ] asCopy:NO];
+  // Always a copy. With a certificate made for one app ID, iOS will not hand over the original, and says nothing: Open just does nothing.
+  UTType *fw = [UTType typeWithIdentifier:@"com.apple.framework"]; NSArray *types = [self.kind isEqual:@"image"] ? @[ UTTypeImage ] : [self.kind isEqual:@"tweak"] && fw ? @[ UTTypeItem, fw ] : @[ UTTypeItem ];
+  UIDocumentPickerViewController *p = [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:types asCopy:YES];
   p.delegate = self; p.allowsMultipleSelection = [@[ @"app", @"cert", @"tweak" ] containsObject:self.kind]; p.shouldShowFileExtensions = YES; [top_screen() presentViewController:p animated:YES completion:nil];
 }
 - (void)photos { PHPickerConfiguration *c = [PHPickerConfiguration new]; c.filter = PHPickerFilter.imagesFilter; PHPickerViewController *p = [[PHPickerViewController alloc] initWithConfiguration:c]; p.delegate = self; [top_screen() presentViewController:p animated:YES completion:^{ p.presentationController.delegate = self; }]; }
@@ -60,7 +62,7 @@ static RSPicker *picking;
 - (void)presentationControllerDidDismiss:(UIPresentationController *)c { [self end:@[]]; }
 - (void)documentPicker:(UIDocumentPickerViewController *)c didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-    NSMutableArray *o = [NSMutableArray new]; NSError *e; for (NSURL *u in urls) { NSString *f = bring_in(u, &e); if (f) [o addObject:@{ @"name": f.lastPathComponent, @"path": f }]; }
+    NSMutableArray *o = [NSMutableArray new]; NSError *e; for (NSURL *u in urls) { NSString *f = bring_in(u, &e); if ([u.path containsString:@"/tmp/"] || [u.path containsString:@"Inbox/"]) [NSFileManager.defaultManager removeItemAtURL:u error:nil]; if (f) [o addObject:@{ @"name": f.lastPathComponent, @"path": f }]; }
     if (!o.count && e) { [self fail:[NSString stringWithFormat:@"iOS did not hand over that file. %@", e.localizedDescription]]; return; }
     if ([self.kind isEqual:@"image"]) { UIImage *i = [UIImage imageWithContentsOfFile:o.firstObject[@"path"] ?: @""]; [self picture:i]; return; } dispatch_async(dispatch_get_main_queue(), ^{ [self end:o]; });
   });
