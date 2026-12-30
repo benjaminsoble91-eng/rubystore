@@ -10,7 +10,7 @@ Only Apple ID installs need it. On iOS 27: tap Pair, then Settings > Privacy & S
 ## What is where
 `core/` engine (Rust), `csign/` signer (C), `ios/` app shell (Objective-C), `ui/` screens, `test/` and `fake/` the tests and the pretend server they run against. `ios/build.sh <version> <build>` makes the IPA.
 
-To release: build, replace `RubyStore.ipa`, and put the new version and SHA-256 in `update.json`.
+To release: `ios/build.sh <version> <build>`, then `./release.sh <version> "<what changed>"`.
 
 ## Built with
 idevice by Jackson Coxson (MIT), Mbed TLS (Apache 2.0), libplist (LGPL 2.1), miniz (MIT), Jost by Owen Earl (OFL).
