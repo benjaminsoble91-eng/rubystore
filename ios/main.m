@@ -106,7 +106,8 @@ static void ask_main(uint64_t t, NSString *w, Dict v) {
   else if ([w isEqual:@"open.url"]) open_url(v[@"url"] ?: @"", ^(BOOL ok) { if (ok) say_ok(t, @{}); else say_no(t, @"iOS refused the link"); });
   else if ([w isEqual:@"open.app"]) {
     NSString *u = v[@"url"], *s = v[@"scheme"]; void (^fin)(BOOL) = ^(BOOL ok) { if (ok) say_ok(t, @{}); else say_no(t, @"iOS did not open it"); };
-    if (u.length) { open_url(u, ^(BOOL ok) { if (ok) fin(YES); else fin(launch_bundle(v[@"bundle"])); }); return; } if (launch_bundle(v[@"bundle"])) { fin(YES); return; } if (s.length) open_url([s stringByAppendingString:@"://"], fin); else fin(NO);
+    // A handover link has no substitute: without it the new copy would not know what to fetch.
+    if (u.length) { open_url(u, ^(BOOL ok) { if (ok) fin(YES); else fin(![u containsString:@"://handover"] && launch_bundle(v[@"bundle"])); }); return; } if (launch_bundle(v[@"bundle"])) { fin(YES); return; } if (s.length) open_url([s stringByAppendingString:@"://"], fin); else fin(NO);
   }
   else if ([w isEqual:@"open.settings"]) { BOOL own = [v[@"at"] isEqual:@"app"]; open_url(own ? UIApplicationOpenSettingsURLString : @"App-prefs:", ^(BOOL ok) { if (ok || own) say_ok(t, @{}); else open_url(UIApplicationOpenSettingsURLString, ^(BOOL k) { say_ok(t, @{}); }); }); }
   else if ([w isEqual:@"open.vpn"]) { NSString *n = vpn_apps().firstObject; NSString *u = [n isEqual:@"LocalDevVPN"] ? @"localdevvpn://enable?scheme=rubystore" : [n isEqual:@"Shadowrocket"] ? @"shadowrocket://" : [n isEqual:@"StosVPN"] ? @"stosvpn://" : nil; if (!u) { say_no(t, @"none installed"); return; } open_url(u, ^(BOOL ok) { if (ok) say_ok(t, @{}); else say_no(t, @"it did not open"); }); }

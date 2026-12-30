@@ -45,4 +45,29 @@ def survives_a_restart(): setup(); call('settings', skin='rain'); time.sleep(.3)
 def certificate_for_other_phones_without_pairing():
     s, d, f = installed_copy('Dev'); o = add('Other', '1'); g = next(x for x in state()['signers'] if x['id'] == o); assert g['status'] == 'device', g; g = next(x for x in state()['signers'] if x['id'] == s); assert g['status'] == 'valid', g
     call('cert.check', id=s); assert next(x for x in state()['signers'] if x['id'] == s)['status'] == 'valid'
+@test
+def an_update_signed_by_someone_else_brings_everything_along():
+    """Put on by another sideloader: its team is not among the signers, so the update becomes a second app."""
+    s, d, f = installed_copy('Dev'); call('signer.remove', id=s); s2 = add('Northwind', 'sesame'); app('Kite-Notes-2.4'); call('settings', theme='dark', skin='rain'); up = f'{WEB}/update.json'; b = open(f'{WEB}/RubyStore-1.1.ipa', 'rb').read()
+    try:
+        json.dump({'version': '1.1', 'url': 'https://orchard.example/RubyStore-1.1.ipa', 'sha256': hashlib.sha256(b).hexdigest()}, open(up, 'w')); native(); j = call('self.update')['job']; d2, g = installer(j); assert g['bundle'] != f['bundle'], g['bundle']
+        o = []; until(lambda x: o.extend(e for e in native()['native'] if e['what'] == 'open.app') or o, 30, 'the new copy to open'); u = o[0]['with']['url']; p = second(d2, g['bundle'])
+        try:
+            urllib.request.urlopen(urllib.request.Request(R2 + '/call', data=json.dumps({'m': 'link', 'p': {'url': u}}).encode())).read(); t0 = time.time()
+            while time.time() - t0 < 30 and not any(j['status'] == 'done' for j in call2('hello')['jobs']): time.sleep(.1)
+            b = call2('hello'); assert [x['id'] for x in b['signers']] == [s2] and b['settings']['theme'] == 'dark' and b['settings']['skin'] == 'rain' and [x['name'] for x in b['library']] == ['Kite Notes'], b; assert job(j)['status'] == 'done'; assert not any(e['what'] == 'exit' for e in native()['native'])
+        finally: p.kill()
+    finally: os.remove(up)
+@test
+def a_copy_already_in_use_is_asked_first():
+    s, d, f = installed_copy('Dev'); s2 = add('Northwind', 'sesame'); call('settings', theme='dark'); native(); j = call('self.sign', signer=s2)['job']; d2, g = installer(j); o = []; until(lambda x: o.extend(e for e in native()['native'] if e['what'] == 'open.app') or o, 30); u = o[0]['with']['url']; p = second(d2, g['bundle'])
+    try:
+        ipa = copy(f'{WEB}/Kite-Notes-2.4.ipa'); call2('opened', name='Kite.ipa', path=ipa); t0 = time.time()
+        while not call2('hello')['library'] and time.time() - t0 < 20: time.sleep(.1)
+        call2('link', url=u)
+        while not call2('hello')['ask'] and time.time() - t0 < 30: time.sleep(.1)
+        q = call2('hello')['ask']; assert 'other copy' in q['title'], q; call2('answer', id=q['id'], value='yes')
+        while time.time() - t0 < 40 and call2('hello')['settings'].get('theme') != 'dark': time.sleep(.1)
+        assert call2('hello')['settings']['theme'] == 'dark' and len(call2('hello')['signers']) == 2
+    finally: p.kill()
 run()
