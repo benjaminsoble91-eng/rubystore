@@ -12,7 +12,7 @@ pub struct Signer {
     // certificates
     #[serde(rename = "type")] pub sort: String, pub app_id: String, pub devices: usize, pub expires: i64, pub checked: i64, pub grants: Vec<String>, pub debug: bool, pub serial: String,
 }
-impl Signer { pub fn apple(&self) -> bool { self.kind == "apple" } pub fn bad(&self) -> bool { matches!(self.status.as_str(), "login" | "revoked" | "expired" | "device") } pub fn is_free(&self) -> bool { self.apple() && self.free != Some(false) } }
+impl Signer { pub fn apple(&self) -> bool { self.kind == "apple" } pub fn bad(&self) -> bool { matches!(self.status.as_str(), "login" | "revoked" | "expired") } pub fn is_free(&self) -> bool { self.apple() && self.free != Some(false) } }
 
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
 #[serde(default, rename_all = "camelCase")]

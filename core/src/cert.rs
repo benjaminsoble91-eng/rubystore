@@ -46,6 +46,10 @@ fn pkcs8(p: &str) -> Option<Vec<u8>> {
 }
 
 // ---- provisioning profiles ----
+/// Device IDs are written with and without the dash, in either case.
+fn same_phone(a: &str, b: &str) -> bool { let n = |x: &str| x.chars().filter(|c| c.is_ascii_alphanumeric()).map(|c| c.to_ascii_lowercase()).collect::<String>(); !a.trim().is_empty() && n(a) == n(b) }
+/// Certificates often come with several profiles, old ones among them. Takes the one that is for this certificate and this iPhone, then the one that lasts longest.
+pub fn best(all: &[Vec<u8>], der: &[u8], udid: &str) -> Option<Profile> { all.iter().filter_map(|b| Profile::parse(b)).filter(|p| p.has_cert(der)).max_by_key(|p| (if p.all || (!udid.is_empty() && p.covers(udid)) || p.shared() { 2 } else if p.outside(udid) { 0 } else { 1 }, p.expires)) }
 pub static HERE: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
 #[derive(Clone, Debug, Default)]
 pub struct Profile { pub raw: Vec<u8>, pub d: Dict, pub name: String, pub uuid: String, pub team: String, pub team_name: String, pub app_id: String, pub expires: i64, pub all: bool, pub devices: Vec<String>, pub certs: Vec<Vec<u8>>, pub ents: Dict }
@@ -59,8 +63,12 @@ impl Profile {
     pub fn pattern(&self) -> &str { self.app_id.split_once('.').map(|x| x.1).unwrap_or("*") }
     pub fn debug(&self) -> bool { self.ents.get("get-task-allow").and_then(|v| v.as_boolean()).unwrap_or(false) }
     pub fn kind(&self) -> &'static str { if self.all { "Enterprise certificate" } else if !self.devices.is_empty() { if self.debug() { "Development certificate" } else { "Ad hoc certificate" } } else { "App Store certificate" } }
-    pub fn covers(&self, udid: &str) -> bool { self.all || self.devices.iter().any(|d| d.eq_ignore_ascii_case(udid)) }
-    /// Sure to be for other phones: this app runs here, so this iPhone is one its own profile lists; if none of those is in this one, neither is this iPhone.
+    pub fn covers(&self, udid: &str) -> bool { self.all || self.devices.iter().any(|d| same_phone(d, udid)) }
+    /// Lists a phone that RubyStore's own profile lists too.
+    pub fn shared(&self) -> bool { HERE.get().is_some_and(|h| h.iter().any(|d| self.covers(d))) }
+    /// As far as RubyStore can tell, not for this iPhone.
+    pub fn outside(&self, udid: &str) -> bool { if !udid.is_empty() { !self.covers(udid) && !self.shared() } else { self.elsewhere() } }
+    /// Looks to be for other phones: this app runs here, so this iPhone is one its own profile lists; if none of those is in this one, neither is this iPhone.
     pub fn elsewhere(&self) -> bool { !self.all && HERE.get().is_some_and(|h| !h.is_empty() && !h.iter().any(|d| self.covers(d))) }
     pub fn has_cert(&self, der: &[u8]) -> bool { self.certs.iter().any(|c| c == der) }
     /// What apps signed with it may use, in words.
@@ -122,7 +130,7 @@ pub fn nested_id(old: &str, new: &str, cur: &str) -> String {
 pub fn describe(sg: &mut Signer, id: &Identity, p: &Profile, udid: &str) {
     let i = info(&id.cert()).unwrap_or_default(); sg.kind = "cert".into(); sg.team = if p.team_name.is_empty() { i.org.clone() } else { p.team_name.clone() }; sg.team_id = p.team.clone();
     sg.title = if sg.team.is_empty() { i.cn.split(':').next_back().unwrap_or("Certificate").trim().into() } else { sg.team.clone() }; sg.sort = p.kind().into(); sg.app_id = p.pattern().into(); sg.devices = p.devices.len(); sg.expires = if p.expires > 0 { p.expires.min(i.expires) } else { i.expires }; sg.grants = p.grants(); sg.debug = p.debug(); sg.serial = i.serial;
-    if sg.status != "revoked" { sg.status = if sg.expires < now() { "expired" } else if (!udid.is_empty() && !p.covers(udid)) || p.elsewhere() { "device" } else { "valid" }.into(); }
+    if sg.status != "revoked" { sg.status = if sg.expires < now() { "expired" } else if p.outside(udid) { "device" } else { "valid" }.into(); }
 }
 
 // ---- is it still good? ----

@@ -38,11 +38,11 @@ pub fn repack(src: &Path, prefix: &str, dst: &Path) -> Res<()> {
     for i in 0..z.len() { let f = z.by_index_raw(i).map_err(|e| e.to_string())?; let n = f.name().to_string(); if n.starts_with(prefix) { o.raw_copy_file_rename(f, format!("Payload/{}", &n[cut..])).map_err(|e| e.to_string())? } } o.finish().map_err(|e| e.to_string())?; Ok(())
 }
 pub fn extract_one(src: &Path, name: &str, dst: &Path) -> Res<()> { let mut z = open(src).ok_or("This file could not be read.")?; let mut f = z.by_name(name).map_err(|e| e.to_string())?; std::io::copy(&mut f, &mut File::create(dst)?)?; Ok(()) }
-/// Certificates, profiles and password hints from a .zip.
-pub fn cert_parts(src: &Path) -> (Option<(String, Vec<u8>)>, Option<Vec<u8>>, Vec<String>) {
-    let (mut c, mut p, mut w) = (None, None, vec![]); let Some(mut z) = open(src) else { return (c, p, w) }; let names: Vec<String> = z.file_names().map(String::from).filter(|n| !n.starts_with("__MACOSX/") && !n.rsplit('/').next().unwrap_or("").starts_with('.')).collect();
+/// The certificate, every profile and password hints from a .zip.
+pub fn cert_parts(src: &Path) -> (Option<(String, Vec<u8>)>, Vec<Vec<u8>>, Vec<String>) {
+    let (mut c, mut p, mut w) = (None, vec![], vec![]); let Some(mut z) = open(src) else { return (c, p, w) }; let names: Vec<String> = z.file_names().map(String::from).filter(|n| !n.starts_with("__MACOSX/") && !n.rsplit('/').next().unwrap_or("").starts_with('.')).collect();
     for n in names { let l = n.to_lowercase(); let base = n.rsplit('/').next().unwrap_or(&n).to_string();
-        if c.is_none() && (l.ends_with(".p12") || l.ends_with(".pfx")) { c = read(&mut z, &n, 1 << 20).map(|b| (base, b)) } else if p.is_none() && l.ends_with(".mobileprovision") { p = read(&mut z, &n, 4 << 20) } else if l.ends_with(".txt") { if let Some(b) = read(&mut z, &n, 8192) { w.extend(hints(&String::from_utf8_lossy(&b))) } if !base[..base.len() - 4].contains(' ') { w.push(base[..base.len() - 4].into()) } } }
+        if c.is_none() && (l.ends_with(".p12") || l.ends_with(".pfx")) { c = read(&mut z, &n, 1 << 20).map(|b| (base, b)) } else if l.ends_with(".mobileprovision") || l.ends_with(".provisionprofile") { p.extend(read(&mut z, &n, 4 << 20)) } else if l.ends_with(".txt") { if let Some(b) = read(&mut z, &n, 8192) { w.extend(hints(&String::from_utf8_lossy(&b))) } if !base[..base.len() - 4].contains(' ') { w.push(base[..base.len() - 4].into()) } } }
     (c, p, w)
 }
 /// Likely passwords in a note: "Password: abc", "pass = abc", or a line that is just the password.

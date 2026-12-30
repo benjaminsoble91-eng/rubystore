@@ -75,4 +75,18 @@ def ios_refuses_the_app():
         for a, n in (('no', 0), ('yes', 1)):
             setup(); s = add('Dev'); l = app('Kite-Notes-2.4'); native(); j = call('install', lib=l, signer=s, opts={})['job']; got = []; until(lambda x: got.extend(e for e in native()['native'] if e['what'] == 'open.url') or got, 40); fetch(got[0]); q = answer(a); assert 'Did Kite Notes install' in q['title'], q; k = job(j); assert len(state()['installed']) == n and (k['status'] == 'done') == bool(n), k
     finally: os.unlink('/tmp/ruby/unsure')
+def variant(name, days, devices):
+    """The Dev profile again, with other phones in it or another end date."""
+    b = open(f'{WEB}/Dev.mobileprovision', 'rb').read(); i, j = b.index(b'<?xml'), b.index(b'</plist>') + 8; d = plistlib.loads(b[i:j]); d['ProvisionedDevices'] = devices; d['Name'] = name; d['ExpirationDate'] += datetime.timedelta(days=days); p = f'/tmp/ruby/{name}.mobileprovision'; open(p, 'wb').write(b[:i] + plistlib.dumps(d) + b[j:]); return p
+def know_phone(udid): subprocess.run(['pkill', '-x', 'rubydev']); time.sleep(.2); st = json.load(open(ST + '/state.json')); st['phone']['udid'] = udid; json.dump(st, open(ST + '/state.json', 'w')); restart(False)
+@test
+def several_profiles_in_one_zip():
+    old = variant('A-old', 40, ['00008110-000000000000AAAA']); z = '/tmp/ruby/several.zip'
+    for order in ((old, f'{WEB}/Dev.mobileprovision'), (f'{WEB}/Dev.mobileprovision', old)):
+        setup(); know_phone(UDID.replace('-', '').lower()); f = zipfile.ZipFile(z, 'w'); f.write(f'{WEB}/Dev.p12', 'c.p12'); [f.write(p, f'{n}.mobileprovision') for n, p in enumerate(order)]; f.close()
+        pick(z); s = call('pick', kind='cert')['signer']; g = state()['signers'][0]; assert g['status'] == 'valid', g; d = call('cert.devices', id=s); assert d['listed'] == [UDID], d; l = app('Kite-Notes-2.4'); k, x = signed(l, s); assert k['status'] == 'done' and x['prof']['ProvisionedDevices'] == [UDID]
+@test
+def a_doubt_does_not_block_and_a_new_profile_fixes_it():
+    setup(); know_phone(UDID); old = variant('A-old', 0, ['00008110-000000000000AAAA']); pick(f'{WEB}/Dev.p12', old); s = call('pick', kind='cert')['signer']; assert state()['signers'][0]['status'] == 'device'; l = app('Kite-Notes-2.4'); native(); call('install', lib=l, signer=s, opts={}); until(lambda x: any(e['what'] == 'open.url' for e in native()['native']), 40, 'iOS to be asked anyway')
+    pick(f'{WEB}/Dev.mobileprovision'); r = call('pick', kind='cert'); assert r['signer'] == s, r; assert len(state()['signers']) == 1 and state()['signers'][0]['status'] == 'valid', state()['signers']
 run()

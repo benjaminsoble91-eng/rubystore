@@ -109,7 +109,7 @@ A.pickApp = () => { shut('add'); quiet(act('pick', { kind: 'app' }, r => { if (r
 A.linkGo = f => { shut('link'); quiet(act('library.fetch', { url: f.url.trim() }, r => { if (r && r.source) { toast('Source added'); go('browse'); } else started(r); })); };
 A.toBrowse = () => { shut('add'); go('browse'); };
 A.pickCert = () => { if (ui.sheets.length) shut(); quiet(act('pick', { kind: 'cert' }, certStep)); };
-function certStep(r) { if (!r) return; if (r.locked) { sheet('certpw', { token: r.locked, name: r.name, err: r.err }); return; } if (r.signer) { shut('certpw'); if (ui.onb) O({ step: 'done' }); else toast('Certificate added'); quiet(call('cert.check', { id: r.signer })); } }
+function certStep(r) { if (!r) return; if (r.locked) { sheet('certpw', { token: r.locked, name: r.name, err: r.err }); return; } if (r.signer) { shut('certpw'); if (ui.onb) O({ step: 'done' }); else toast('Certificate added'); quiet(call('cert.check', { id: r.signer })); devs(r.signer); } }
 A.certPw = f => { const s = ui.sheets.find(x => x.n === 'certpw'); quiet(call('cert.unlock', { token: s.a.token, password: f.password }).then(certStep).catch(e => { s.a = Object.assign({}, s.a, { err: e.message }); draw(); })); };
 A.signIn = id => { if (ui.sheets.length) shut(); const s = signer(id); ui.f.login = s ? { email: s.title, fixed: true } : {}; sheet('login', ui.f.login); };
 A.login = (f, form) => {
@@ -119,7 +119,8 @@ A.login = (f, form) => {
 A.useSigner = id => { shut('signers'); quiet(act('signer.default', { id }, () => toast('New apps use ' + signer(id).title))); }; A.signerInfo = id => { shut('signers'); push('signer', id); };
 A.dropSigner = id => { const s = signer(id), n = S.installed.filter(i => i.signer === id).length; ask(s.kind === 'apple' ? 'Sign out of ' + s.title + '?' : 'Remove ' + s.title + '?', n ? plural(n, 'app') + ' signed with it will stop refreshing.' : 'No installed app depends on it.', s.kind === 'apple' ? 'Sign out' : 'Remove', () => quiet(act('signer.remove', { id }, pop))); };
 A.checkCert = id => quiet(act('cert.check', { id }, r => toast(r && r.text)));
-V.pages.signer.open = id => { const s = signer(id); if (s && s.kind === 'apple' && s.status !== 'login') quiet(call('apple.ids', { id }).then(r => { ui.f['ids:' + id] = { list: r }; draw(); }).catch(e => { ui.f['ids:' + id] = { err: e.message }; draw(); })); };
+const devs = id => quiet(call('cert.devices', { id }).then(r => { ui.f['dev:' + id] = r; draw(); }).catch(() => {})); A.allDevs = id => { ui.f['devs:' + id] = 1; draw(); };
+V.pages.signer.open = id => { const s = signer(id); if (s && s.kind === 'cert') devs(id); if (s && s.kind === 'apple' && s.status !== 'login') quiet(call('apple.ids', { id }).then(r => { ui.f['ids:' + id] = { list: r }; draw(); }).catch(e => { ui.f['ids:' + id] = { err: e.message }; draw(); })); };
 A.certMenu = id => { ui.f.cm = id; sheet('certmenu'); }; V.sheets.certmenu = () => h`<div class="sheethead"><h2>Signing certificate</h2><p>Free Apple IDs get one. Sharing it between sideloaders keeps them from replacing each other's.</p></div><div class="group with-lead" style="margin-top:8px">${item('share', 'Export it', { do: 'certExport', sub: 'As a .p12 with a password you choose' })}${item('file', 'Bring one from another sideloader', { do: 'certBring', sub: 'A .p12 made for this same Apple ID' })}</div>`;
 A.certExport = () => { shut('certmenu'); quiet(act('apple.export', { id: ui.f.cm })); }; A.certBring = () => { shut('certmenu'); quiet(act('pick', { kind: 'cert', into: ui.f.cm }, r => { if (r && r.locked) certStep(r); else if (r) toast('Certificate imported'); })); };
 // questions

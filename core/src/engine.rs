@@ -7,7 +7,7 @@ use tokio::sync::{Notify, oneshot};
 #[derive(Default, Clone)]
 pub struct AppInfo { pub version: String, pub build: u64, pub os: String, pub model: String, pub bundle: String, pub path: PathBuf, pub support: PathBuf, pub home: String, pub test_direct: Option<Ipv4Addr>, pub test_vpn: Option<Ipv4Addr> }
 #[derive(Default, Clone)] struct Conn { wifi: bool, vpn: bool, apps: Vec<String>, test: Value, probed: bool }
-pub struct Pending { p12: Vec<u8>, profile: Option<Vec<u8>>, into: String }
+pub struct Pending { p12: Vec<u8>, profiles: Vec<Vec<u8>>, into: String }
 pub const ORIG: &str = "com.mymculture.rubystore";
 pub const FEED: &str = "https://raw.githubusercontent.com/benjaminsoble91-eng/rubystore/main/update.json";
 
@@ -89,13 +89,14 @@ impl Engine {
     // ---- certificates ----
     /// Takes whatever was picked (a .p12, a profile, a .zip of both) and gets as far as it can without asking.
     async fn take_cert(&self, files: Vec<(String, PathBuf)>, into: &str) -> Res<Value> {
-        let (mut p12, mut prof, mut words): (Option<(String, Vec<u8>)>, Option<Vec<u8>>, Vec<String>) = (None, None, vec![String::new()]); let mut files = files; let mut _tidy = None;
+        let (mut p12, mut prof, mut words): (Option<(String, Vec<u8>)>, Vec<Vec<u8>>, Vec<String>) = (None, vec![], vec![String::new()]); let mut files = files; let mut _tidy = None;
         for round in 0..2 {
-            for (n, p) in files.drain(..) { let l = n.to_lowercase(); if l.ends_with(".mobileprovision") || l.ends_with(".provisionprofile") { prof = std::fs::read(&p).ok() } else if matches!(ipa::kind(&p), Content::Cert) { let (a, b, w) = ipa::cert_parts(&p); p12 = a.or(p12); prof = b.or(prof); words.extend(w) } else if l.ends_with(".txt") { words.extend(ipa::hints(&String::from_utf8_lossy(&std::fs::read(&p).unwrap_or_default()))) } else { let b = std::fs::read(&p).unwrap_or_default(); if Profile::parse(&b).is_some() && b.first() == Some(&0x30) && !l.ends_with(".p12") && !l.ends_with(".pfx") { prof = Some(b) } else { p12 = Some((n, b)) } } }
-            if round == 0 && (p12.is_none() || (prof.is_none() && into.is_empty())) { let need = if p12.is_none() { "Now choose the .p12 that goes with this profile" } else { "Now choose its profile (.mobileprovision)" }; if p12.is_none() && prof.is_none() { return oops("There is no certificate in that file.") } host::push("toast", &json!({ "text": need })); files = picked("cert").await?; if files.is_empty() { return Ok(Value::Null) } _tidy = Some(Tidy(files.iter().map(|x| x.1.clone()).collect())); }
+            for (n, p) in files.drain(..) { let l = n.to_lowercase(); if l.ends_with(".mobileprovision") || l.ends_with(".provisionprofile") { prof.extend(std::fs::read(&p).ok()) } else if matches!(ipa::kind(&p), Content::Cert) { let (a, b, w) = ipa::cert_parts(&p); p12 = a.or(p12); prof.extend(b); words.extend(w) } else if l.ends_with(".txt") { words.extend(ipa::hints(&String::from_utf8_lossy(&std::fs::read(&p).unwrap_or_default()))) } else { let b = std::fs::read(&p).unwrap_or_default(); if Profile::parse(&b).is_some() && b.first() == Some(&0x30) && !l.ends_with(".p12") && !l.ends_with(".pfx") { prof.push(b) } else { p12 = Some((n, b)) } } }
+            if p12.is_none() && into.is_empty() && !prof.is_empty() { if let Some(r) = self.new_profile(&prof).await { return r } }
+            if round == 0 && (p12.is_none() || (prof.is_empty() && into.is_empty())) { let need = if p12.is_none() { "Now choose the .p12 that goes with this profile" } else { "Now choose its profile (.mobileprovision)" }; if p12.is_none() && prof.is_empty() { return oops("There is no certificate in that file.") } host::push("toast", &json!({ "text": need })); files = picked("cert").await?; if files.is_empty() { return Ok(Value::Null) } _tidy = Some(Tidy(files.iter().map(|x| x.1.clone()).collect())); }
         }
-        let (name, p12) = p12.ok_or("There is no .p12 certificate in that selection.")?; if prof.is_none() && into.is_empty() { return oops("A certificate needs its profile too (.mobileprovision). They usually come together.") }
-        let pd = Pending { p12, profile: prof, into: into.into() }; for w in &words { match cert::open_p12(&pd.p12, w) { P12::Open(i) => return self.finish_cert(i, &pd).await, P12::Bad(x) => return oops(x), P12::WrongPassword => {} } }
+        let (name, p12) = p12.ok_or("There is no .p12 certificate in that selection.")?; if prof.is_empty() && into.is_empty() { return oops("A certificate needs its profile too (.mobileprovision). They usually come together.") }
+        let pd = Pending { p12, profiles: prof, into: into.into() }; for w in &words { match cert::open_p12(&pd.p12, w) { P12::Open(i) => return self.finish_cert(i, &pd).await, P12::Bad(x) => return oops(x), P12::WrongPassword => {} } }
         let t = uid(); self.pending.lock().unwrap().insert(t.clone(), pd); Ok(json!({ "locked": t, "name": name }))
     }
     async fn finish_cert(&self, id: Identity, pd: &Pending) -> Res<Value> {
@@ -104,16 +105,28 @@ impl Engine {
             let sg = self.st().signer(&pd.into).cloned().ok_or("This Apple ID was removed.")?; let ap = self.apple(&sg.id).await?; let c = ap.certs(&sg.team_id).await?; let hit = c.iter().find(|c| c.der == id.cert() || c.serial.trim_start_matches('0').eq_ignore_ascii_case(&id.serial)).ok_or_else(|| Oops::say(if info.team != sg.team_id { "That certificate belongs to another Apple ID." } else { "Apple does not list that certificate any more, so it cannot sign." }))?;
             host::set_secret_json(&format!("cert.{}", sg.team_id), &Identity { machine: hit.machine_id.clone(), ..id }).await?; return Ok(json!({ "ok": true }))
         }
-        let p = pd.profile.as_deref().and_then(Profile::parse).ok_or("That profile could not be read. It should be a .mobileprovision file.")?; if !p.has_cert(&id.cert()) { return Err(Oops::say(if p.team == info.team { "This profile was made for a different certificate of the same team. Use the one that came with this .p12." } else { "This profile belongs to another certificate. Use the one that came with this .p12." })) }
-        let udid = self.st().phone.udid.clone(); let mut sg = Signer { id: uid(), added: now(), ..Default::default() }; cert::describe(&mut sg, &id, &p, &udid); if let Some(o) = self.st().signers.iter().find(|x| x.kind == "cert" && x.serial == sg.serial) { sg.id = o.id.clone(); sg.added = o.added }
+        let udid = self.st().phone.udid.clone(); let Some(p) = cert::best(&pd.profiles, &id.cert(), &udid) else { let any = pd.profiles.iter().find_map(|b| Profile::parse(b)).ok_or("That profile could not be read. It should be a .mobileprovision file.")?; return Err(Oops::say(if any.team == info.team { "This profile was made for a different certificate of the same team. Use the one that came with this .p12." } else { "This profile belongs to another certificate. Use the one that came with this .p12." })) };
+        if pd.profiles.len() > 1 { log!("{} profiles came with it. Using {}, good until {}", pd.profiles.len(), p.name, p.expires) }
+        let mut sg = Signer { id: uid(), added: now(), ..Default::default() }; cert::describe(&mut sg, &id, &p, &udid); if let Some(o) = self.st().signers.iter().find(|x| x.kind == "cert" && x.serial == sg.serial) { sg.id = o.id.clone(); sg.added = o.added }
         host::set_secret_json(&format!("cert.{}", sg.id), &id).await?; host::set_secret(&format!("prof.{}", sg.id), &p.raw).await?; let sid = sg.id.clone(); log!("Certificate added: {} ({}, {})", sg.title, sg.sort, sg.status);
         self.change(|s| { if let Some(x) = s.signers.iter_mut().find(|x| x.id == sid) { *x = sg } else { s.signers.push(sg) } if s.default_signer.is_empty() || s.signer(&s.default_signer).is_none_or(|d| d.bad()) { s.default_signer = sid.clone() } for a in &mut s.installed { if a.team == info.team && a.signer.is_empty() { a.signer = sid.clone() } } }); Ok(json!({ "signer": sid }))
+    }
+    /// Only a profile was picked: gives it to the certificate it belongs to.
+    async fn new_profile(&self, l: &[Vec<u8>]) -> Option<Res<Value>> {
+        let (ids, udid): (Vec<String>, String) = { let s = self.st(); (s.signers.iter().filter(|x| x.kind == "cert").map(|x| x.id.clone()).collect(), s.phone.udid.clone()) };
+        for id in ids { let Some(i) = host::secret_json::<Identity>(&format!("cert.{id}")).await else { continue }; let Some(p) = cert::best(l, &i.cert(), &udid) else { continue }; if let Err(x) = host::set_secret(&format!("prof.{id}"), &p.raw).await { return Some(Err(x)) }
+            log!("New profile for a certificate: {}", p.name); self.change(|s| if let Some(x) = s.signers.iter_mut().find(|x| x.id == id) { let old = x.checked; if x.status != "revoked" { x.status = String::new() } cert::describe(x, &i, &p, &udid); x.checked = old }); return Some(Ok(json!({ "signer": id }))) } None
+    }
+    /// What the "is this iPhone in it" answer rests on, so it can be checked by eye.
+    async fn cert_devices(&self, id: &str) -> Res<Value> {
+        let p = host::secret(&format!("prof.{id}")).await.and_then(|b| Profile::parse(&b)).ok_or("Its profile is not on this iPhone any more.")?; let u = self.st().phone.udid.clone(); let own = cert::HERE.get().cloned().unwrap_or_default(); let (mine, how) = if !u.is_empty() { (vec![u], "from the pairing") } else { (own, "from the profile this app was installed with") };
+        Ok(json!({ "name": p.name, "until": p.expires, "all": p.all, "listed": p.devices, "mine": mine, "how": how }))
     }
     async fn check_cert(&self, id: &str) -> Res<String> {
         let i = host::secret_json::<Identity>(&format!("cert.{id}")).await.ok_or("This certificate is not on this iPhone any more.")?; let h = cert::health(&i.cert()).await; let udid = self.st().phone.udid.clone(); let p = host::secret(&format!("prof.{id}")).await.and_then(|b| Profile::parse(&b));
         let mut was = String::new(); let sg = self.change(|s| s.signers.iter_mut().find(|x| x.id == id).map(|x| { was = x.status.clone(); if h != cert::Health::Unknown { x.checked = now(); x.status = if h == cert::Health::Revoked { "revoked" } else { "valid" }.into(); } if let Some(p) = &p { if x.status != "revoked" { x.status = String::new(); cert::describe(x, &i, p, &udid) } } x.clone() })).ok_or("This certificate was removed.")?;
         if sg.status == "revoked" && was != "revoked" { host::tell("notify", json!({ "id": format!("rev.{id}"), "title": format!("{} was revoked", sg.title), "body": "Apple withdrew this certificate. Apps signed with it stop opening until you sign them another way.", "now": true })) }
-        Ok(match (h, sg.status.as_str()) { (cert::Health::Revoked, _) => "Apple has revoked this certificate".into(), (_, "expired") => "This certificate has expired".into(), (_, "device") => "It is fine, but does not include this iPhone".into(), (cert::Health::Good, _) => "Apple says it is good".into(), _ => "Apple did not answer. Try again later".into() })
+        Ok(match (h, sg.status.as_str()) { (cert::Health::Revoked, _) => "Apple has revoked this certificate".into(), (_, "expired") => "This certificate has expired".into(), (_, "device") => "Apple says it is good, but its profile does not seem to list this iPhone".into(), (cert::Health::Good, _) => "Apple says it is good".into(), _ => "Apple did not answer. Try again later".into() })
     }
 
     // ---- files coming in ----
@@ -145,6 +158,7 @@ impl Engine {
             "hello" => { self.probe(); Ok(self.view()) }
             "news" => Ok(json!(std::mem::take(&mut *self.news.lock().unwrap()))),
             "setup.done" => { self.change(|s| s.setup_done = true); nil }
+            "cert.devices" => self.cert_devices(&id).await,
             "settings" => { self.change(|s| { let mut v = serde_json::to_value(&s.settings).unwrap(); if let Some(o) = p.as_object() { for (k, x) in o { v[k] = x.clone() } } if let Ok(n) = serde_json::from_value::<Settings>(v) { host::set_skin(&n.skin); s.settings = n } }); if p.get("skin").is_some() { self.remind() } if p.get("notify").is_some() { self.reminded.lock().unwrap().clear(); self.remind() } nil }
             "icon" => { let k = t("k"); host::ask("icon", json!({ "k": k })).await.map_err(|e| Oops::say(format!("iOS did not change the icon ({e}).")))?; self.change(|s| { s.settings.icon = k.clone(); for a in &mut s.installed { if a.me { a.icon = format!("img/icon-{k}.png") } } }); nil }
             "signer.default" => { self.change(|s| s.default_signer = id); nil }
