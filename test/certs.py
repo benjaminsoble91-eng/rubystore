@@ -89,4 +89,11 @@ def several_profiles_in_one_zip():
 def a_doubt_does_not_block_and_a_new_profile_fixes_it():
     setup(); know_phone(UDID); old = variant('A-old', 0, ['00008110-000000000000AAAA']); pick(f'{WEB}/Dev.p12', old); s = call('pick', kind='cert')['signer']; assert state()['signers'][0]['status'] == 'device'; l = app('Kite-Notes-2.4'); native(); call('install', lib=l, signer=s, opts={}); until(lambda x: any(e['what'] == 'open.url' for e in native()['native']), 40, 'iOS to be asked anyway')
     pick(f'{WEB}/Dev.mobileprovision'); r = call('pick', kind='cert'); assert r['signer'] == s, r; assert len(state()['signers']) == 1 and state()['signers'][0]['status'] == 'valid', state()['signers']
+@test
+def an_app_for_several_chips():
+    """jinsb 1.0.7: arm64e only, one version for A12 to A19 and one for A20 Pro. Each phone needs its own to be there."""
+    src = '/tmp/ruby/jinsb/jinsb-1.0.7.ipa'
+    if not os.path.exists(src): print('       (not here)'); return
+    setup(); s = add('Dev'); pick(src); l = call('pick', kind='app')['added'][0]; k, f = signed(l, s); assert k['status'] == 'done' and f['main']['slices'] == [0x80000002, 0x8000000c], (k, f['main'].get('slices')); assert not [x for x in os.listdir(f['dir']) if '.part' in x or x.endswith('.fat')]
+    pick(f'{WEB}/SaveSync.dylib'); t = call('pick', kind='tweak')['files']; k, f = signed(l, s, tweaks=t, glass='off', bundle='x.two'); assert k['status'] == 'done' and len(f['main']['slices']) == 2 and '@executable_path/Frameworks/SaveSync.dylib' in f['main']['dylibs'], k
 run()

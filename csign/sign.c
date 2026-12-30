@@ -1,6 +1,6 @@
 // App signer: Mach-O code signatures (SHA-256 CodeDirectory, requirements, XML + DER entitlements, CMS with
 // Apple's CDHashes attributes) and _CodeSignature/CodeResources. Binaries are memory-mapped and hashed on
-// several threads, so size does not matter much. Fat binaries are cut down to their arm64 part.
+// several threads, so size does not matter much. Fat binaries are cut down to their arm64 part, or keep every arm64e version.
 #include "sl.h"
 #include "apple_certs.h"
 #include <stdio.h>
@@ -208,21 +208,25 @@ static int is_macho_file(const char *path) {
   m = rbe32(h); if (m == 0xcafebabe || m == 0xcafebabf) { uint32_t n = rbe32(h + 4); return n > 0 && n < 20; }   // (a Java class has a big number there)
   return 0;
 }
-// Keeps only the arm64 slice of a fat file. arm64e is used only when there is nothing else.
-static int thin(const char *path, const char *name) {
-  int fd = open(path, O_RDONLY); if (fd < 0) return sl_fail("can't open %s", name);
-  uint8_t h[8 + 20 * 32]; ssize_t r = read(fd, h, sizeof h); uint32_t m = r >= 8 ? rbe32(h) : 0;
-  if (m != 0xcafebabe && m != 0xcafebabf) { close(fd); return 0; }
-  int wide = m == 0xcafebabf, sz = wide ? 32 : 20; uint32_t n = rbe32(h + 4); uint64_t off = 0, len = 0; int best = 0; struct stat st; fstat(fd, &st);
-  for (uint32_t i = 0; i < n && 8 + (size_t)sz * (i + 1) <= (size_t)r; i++) {
-    const uint8_t *a = h + 8 + sz * i; if (rbe32(a) != 0x0100000c) continue; int score = (rbe32(a + 4) & 0xff) == 2 ? 1 : 2; if (score <= best) continue; best = score;
-    off = wide ? ((uint64_t)rbe32(a + 8) << 32 | rbe32(a + 12)) : rbe32(a + 8); len = wide ? ((uint64_t)rbe32(a + 16) << 32 | rbe32(a + 20)) : rbe32(a + 12);
-  }
-  if (!best || off + len > (uint64_t)st.st_size) { close(fd); return sl_fail(best ? "%s is damaged" : "%s has no 64-bit iPhone code in it", name); }
-  char tmp[4096]; snprintf(tmp, sizeof tmp, "%s.thin", path); int o = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0755); if (o < 0) { close(fd); return sl_fail("can't write %s", name); }
+// Copies n bytes from one file into another.
+static int copy_range(int from, uint64_t at, uint64_t n, int to, const char *name) {
   size_t cap = 1 << 20; uint8_t *b = malloc(cap); int rc = 0;
-  for (uint64_t p = 0; p < len && !rc;) { size_t k = len - p < cap ? (size_t)(len - p) : cap; ssize_t g = pread(fd, b, k, (off_t)(off + p)); if (g <= 0 || write(o, b, (size_t)g) != g) rc = sl_fail("couldn't write %s. This iPhone may be out of space", name); else p += (uint64_t)g; }
-  free(b); close(fd); if (close(o)) rc = -1; if (!rc && rename(tmp, path)) rc = sl_fail("can't replace %s", name); if (rc) unlink(tmp); return rc;
+  for (uint64_t p = 0; p < n && !rc;) { size_t k = n - p < cap ? (size_t)(n - p) : cap; ssize_t g = pread(from, b, k, (off_t)(at + p)); if (g <= 0 || write(to, b, (size_t)g) != g) rc = sl_fail("couldn't write %s. This iPhone may be out of space", name); else p += (uint64_t)g; }
+  free(b); return rc;
+}
+typedef struct { uint32_t sub; uint64_t off, len; } part_t;
+// Which versions inside a fat file are kept: the ordinary arm64 one when there is one, as it runs everywhere. Otherwise all
+// arm64e ones, because each is for other chips (A12 and later, A20 Pro). -1: not fat.
+static int parts(int fd, part_t *o, int max) {
+  uint8_t h[8 + 32 * 20]; ssize_t r = pread(fd, h, sizeof h, 0); uint32_t m = r >= 8 ? rbe32(h) : 0; if (m != 0xcafebabe && m != 0xcafebabf) return -1;
+  int wide = m == 0xcafebabf, sz = wide ? 32 : 20, k = 0; uint32_t n = rbe32(h + 4);
+  for (uint32_t i = 0; i < n && 8 + (size_t)sz * (i + 1) <= (size_t)r && k < max; i++) {
+    const uint8_t *a = h + 8 + sz * i; if (rbe32(a) != 0x0100000c) continue;
+    part_t p = {rbe32(a + 4), wide ? ((uint64_t)rbe32(a + 8) << 32 | rbe32(a + 12)) : rbe32(a + 8), wide ? ((uint64_t)rbe32(a + 16) << 32 | rbe32(a + 20)) : rbe32(a + 12)};
+    if ((p.sub & 0xff) < 2) { o[0] = p; return 1; }
+    o[k++] = p;
+  }
+  return k;
 }
 
 typedef struct { const uint8_t *map; size_t have, end; uint8_t *slot; } pages_t;
@@ -232,9 +236,8 @@ static void page_hash(void *x, size_t i) {
   uint8_t t[PAGE] = {0}; if (off < p->have) memcpy(t, p->map + off, p->have - off); sl_sha256(t, n, p->slot + i * 32);
 }
 
-static int sign_macho(const signer_t *s, const char *path, const char *ident, plist_t ents, const uint8_t *info_hash, const uint8_t *res_hash) {
+static int sign_one(const signer_t *s, const char *path, const char *ident, plist_t ents, const uint8_t *info_hash, const uint8_t *res_hash) {
   const char *name = strrchr(path, '/') ? strrchr(path, '/') + 1 : path;
-  chmod(path, 0755); if (thin(path, name)) return -1;
   int fd = open(path, O_RDWR), rc = -1; struct stat st; if (fd < 0 || fstat(fd, &st)) { if (fd >= 0) close(fd); return sl_fail("can't open %s", name); }
   size_t len = (size_t)st.st_size; if (len < 32) { close(fd); return sl_fail("%s is not a real program", name); }
   uint8_t *b = mmap(NULL, len, PROT_READ | PROT_WRITE, MAP_PRIVATE, fd, 0); if (b == MAP_FAILED) { close(fd); return sl_fail("can't map %s: %s", name, strerror(errno)); }
@@ -303,6 +306,38 @@ static int sign_macho(const signer_t *s, const char *path, const char *ident, pl
 out:
   munmap(b, len); if (close(fd) && !rc) rc = sl_fail("couldn't save %s", name);
   free(cd); sl_buf_free(&req); sl_buf_free(&ent); sl_buf_free(&entder); sl_buf_free(&cms); sl_buf_free(&sb); return rc;
+}
+
+// Signs a program file, each version in it on its own.
+static int sign_macho(const signer_t *s, const char *path, const char *ident, plist_t ents, const uint8_t *info_hash, const uint8_t *res_hash) {
+  const char *name = strrchr(path, '/') ? strrchr(path, '/') + 1 : path; chmod(path, 0755);
+  int fd = open(path, O_RDONLY); if (fd < 0) return sl_fail("can't open %s", name);
+  part_t p[8]; int n = parts(fd, p, 8); struct stat st; if (n < 0) { close(fd); return sign_one(s, path, ident, ents, info_hash, res_hash); }
+  if (!n || fstat(fd, &st)) { close(fd); return sl_fail("%s has no 64-bit iPhone code in it", name); }
+  for (int i = 0; i < n; i++) if (p[i].off > (uint64_t)st.st_size || p[i].len > (uint64_t)st.st_size - p[i].off) { close(fd); return sl_fail("%s is damaged", name); }
+  char t[8][4200], all[4200]; int rc = 0, made = 0; snprintf(all, sizeof all, "%s.fat", path);
+  for (; made < n && !rc; made++) {
+    snprintf(t[made], sizeof t[made], "%s.part%d", path, made); int o = open(t[made], O_RDWR | O_CREAT | O_TRUNC, 0755); if (o < 0) { rc = sl_fail("can't write %s", name); break; }
+    rc = copy_range(fd, p[made].off, p[made].len, o, name); if (close(o) && !rc) rc = sl_fail("couldn't save %s", name);
+    if (!rc) rc = sign_one(s, t[made], ident, ents, info_hash, res_hash);
+  }
+  close(fd);
+  if (!rc && n == 1) { if (rename(t[0], path)) rc = sl_fail("can't replace %s", name); }
+  else if (!rc) {
+    uint8_t h[0x4000] = {0}; wbe32(h, 0xcafebabe); wbe32(h + 4, (uint32_t)n); uint64_t at = 0x4000; int o = open(all, O_RDWR | O_CREAT | O_TRUNC, 0755); if (o < 0) rc = sl_fail("can't write %s", name);
+    for (int i = 0; i < n && !rc; i++) {
+      if (stat(t[i], &st) || at + (uint64_t)st.st_size > 0xFFFFFFFFull) { rc = sl_fail("%s is too big", name); break; }
+      uint8_t *a = h + 8 + 20 * i; wbe32(a, 0x0100000c); wbe32(a + 4, p[i].sub); wbe32(a + 8, (uint32_t)at); wbe32(a + 12, (uint32_t)st.st_size); wbe32(a + 16, 14);
+      int f = open(t[i], O_RDONLY); if (f < 0 || lseek(o, (off_t)at, SEEK_SET) < 0) rc = sl_fail("can't read %s", name); else rc = copy_range(f, 0, (uint64_t)st.st_size, o, name); if (f >= 0) close(f);
+      at = (at + (uint64_t)st.st_size + 0x3fff) & ~0x3fffull;
+    }
+    if (!rc && pwrite(o, h, sizeof h, 0) != (ssize_t)sizeof h) rc = sl_fail("couldn't write %s. This iPhone may be out of space", name);
+    if (o >= 0 && close(o) && !rc) rc = sl_fail("couldn't save %s", name);
+    if (!rc && rename(all, path)) rc = sl_fail("can't replace %s", name);
+    if (rc) unlink(all);
+  }
+  for (int i = 0; i < made; i++) unlink(t[i]);
+  return rc;
 }
 
 // ---------------- bundles + CodeResources ----------------

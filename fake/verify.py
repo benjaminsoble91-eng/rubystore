@@ -1,6 +1,6 @@
 """Checks an unpacked app the way iOS does before it installs it. Written from Apple's formats, not from RubyStore's
 signer, so the two cannot share a mistake. Raises Refused with the kind of words installd uses."""
-import os, struct, hashlib, plistlib, datetime, stat, re
+import os, tempfile, struct, hashlib, plistlib, datetime, stat, re
 from asn1crypto import cms, x509 as ax
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes
@@ -42,7 +42,12 @@ def is_macho(p):
 def macho(path, leaf_ok, info=None, res=None):
     """One program: its signature covers every byte, by a certificate that is allowed. Returns what it says."""
     n = os.path.basename(path); b = open(path, 'rb').read()
-    if be(b, 0) in (0xcafebabe, 0xcafebabf): bad(f'{n}: fat file not signed per slice')
+    if be(b, 0) == 0xcafebabe:   # one signature per version, all from the same signer
+        k = be(b, 4); out = None; end = 0
+        for i in range(k):
+            ct, sub, off, ln, al = struct.unpack_from('>5I', b, 8 + 20 * i); assert ct == 0x100000c and off % 0x4000 == 0 and al == 14 and off >= end, f'{n}: slice {i} placement'; end = off + ln
+            assert struct.unpack_from('<I', b, off + 8)[0] & 0xffffff == sub & 0xffffff, f'{n}: slice {i} kind'; t = tempfile.mktemp(); open(t, 'wb').write(b[off:off + ln]); r = macho(t, leaf_ok, info, res); os.unlink(t); out = out or dict(r, path=path, slices=[]); assert (r['ident'], r['ents'], r['dylibs']) == (out['ident'], out['ents'], out['dylibs']), f'{n}: versions differ'; out['slices'].append(sub)
+        assert end == len(b), f'{n}: trailing data'; return out
     if le(b, 0) != 0xfeedfacf: bad(f'{n}: not 64-bit')
     p = 32; sig = linked = None; dylibs = []; seg_end = 0; enc = 0; build = None
     for _ in range(le(b, 16)):
