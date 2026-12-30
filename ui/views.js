@@ -111,7 +111,7 @@ V.pages.lib = id => {
 };
 
 // ---------------------------------------------------------------- install sheet
-const NEW = () => ({ name: '', bundle: '', version: '', icon: '', exts: S.settings.exts || 'keep', watch: false, files: false, hz: false, anyOS: false, pad: false, noLinks: false, glass: 'app', tweaks: [] });
+const NEW = () => ({ name: '', bundle: '', version: '', icon: '', exts: S.settings.exts || 'keep', watch: false, files: false, hz: false, anyOS: false, pad: false, noLinks: false, fixes: false, glass: 'app', tweaks: [] });
 V.sheets.install = a => {
   const x = a.lib ? libr(a.lib) : a.item, f = ui.f; if (!x) return '';
   const s = signer(f.signer), n = countOpts(f.o), c = conn(), full = s && s.kind === 'apple' && s.free !== false && s.slots && s.slots.used >= s.slots.max && !a.replace;
@@ -130,7 +130,7 @@ V.pages.customize = () => {
     <div class="group">${fld('name', 'Name', x.name, 'words')}${fld('bundle', 'Bundle ID', x.bundle)}${fld('version', 'Version', x.version)}</div><p class="gnote">A different bundle ID installs a second copy next to the first.</p>
     <h2 class="gtitle">Tweaks</h2><div class="group with-lead">${o.tweaks.map((t, i) => h`<div class="item" data-k="tw${i}"><span class="lead">${ic('puzzle', 23)}</span><span class="tx"><b>${t.name}</b></span><button class="lead" data-do="dropTweak" data-arg="${i}" aria-label="Remove ${t.name}">${ic('x', 18)}</button></div>`)}<button class="item" data-do="addTweak"><span class="lead">${ic('plus', 23)}</span><span class="tx"><b>Add a tweak</b><small>.dylib, .deb or .framework</small></span></button></div>
     <h2 class="gtitle">Inside the app</h2><div class="group">${seg('App extensions', o.exts, [['keep', 'Keep'], ['drop', 'Remove']], 'optSeg', 'exts', 'Widgets, keyboards, share buttons')}${x.watch ? sw('Apple Watch app', o.watch, 'optSw', 'Usually left out so the install stays small', 'watch') : ''}</div>
-    <h2 class="gtitle">Behavior</h2><div class="group">${seg('Liquid Glass', o.glass, [['app', 'Default'], ['on', 'On'], ['off', 'Off']], 'optSeg', 'glass')}${sw('Smooth 120 Hz motion', o.hz, 'optSw', '', 'hz')}${sw('Show its files in Files', o.files, 'optSw', '', 'files')}${sw('Run on older iOS', o.anyOS, 'optSw', 'Drops the minimum version. The app may still not work', 'anyOS')}${sw('Leave links to the original', o.noLinks, 'optSw', 'Web and app links keep opening the App Store version', 'noLinks')}${/iPad/.test(S.app.model || '') ? sw('Full screen on iPad', o.pad, 'optSw', '', 'pad') : ''}</div>`;
+    <h2 class="gtitle">Behavior</h2><div class="group">${seg('Liquid Glass', o.glass, [['app', 'Default'], ['on', 'On'], ['off', 'Off']], 'optSeg', 'glass')}${sw('Smooth 120 Hz motion', o.hz, 'optSw', '', 'hz')}${sw('Show its files in Files', o.files, 'optSw', '', 'files')}${sw('Run on older iOS', o.anyOS, 'optSw', 'Drops the minimum version. The app may still not work', 'anyOS')}${sw('Compatibility fixes', o.fixes, 'optSw', 'Try this if an app closes because of its shared data or iCloud', 'fixes')}${sw('Leave links to the original', o.noLinks, 'optSw', 'Web and app links keep opening the App Store version', 'noLinks')}${/iPad/.test(S.app.model || '') ? sw('Full screen on iPad', o.pad, 'optSw', '', 'pad') : ''}</div>`;
 };
 
 // ---------------------------------------------------------------- progress

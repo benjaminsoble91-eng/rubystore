@@ -16,8 +16,8 @@ impl Signer { pub fn apple(&self) -> bool { self.kind == "apple" } pub fn bad(&s
 
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
-pub struct Opts { pub name: String, pub bundle: String, pub version: String, pub icon: String, #[serde(rename = "iconURL")] pub icon_url: String, pub exts: String, pub watch: bool, pub files: bool, pub hz: bool, #[serde(rename = "anyOS")] pub any_os: bool, pub pad: bool, pub no_links: bool, pub glass: String, pub tweaks: Vec<Tweak> }
-impl Default for Opts { fn default() -> Self { Opts { name: String::new(), bundle: String::new(), version: String::new(), icon: String::new(), icon_url: String::new(), exts: "keep".into(), watch: false, files: false, hz: false, any_os: false, pad: false, no_links: false, glass: "app".into(), tweaks: vec![] } } }
+pub struct Opts { pub name: String, pub bundle: String, pub version: String, pub icon: String, #[serde(rename = "iconURL")] pub icon_url: String, pub exts: String, pub watch: bool, pub files: bool, pub hz: bool, #[serde(rename = "anyOS")] pub any_os: bool, pub pad: bool, pub no_links: bool, pub fixes: bool, pub glass: String, pub tweaks: Vec<Tweak> }
+impl Default for Opts { fn default() -> Self { Opts { name: String::new(), bundle: String::new(), version: String::new(), icon: String::new(), icon_url: String::new(), exts: "keep".into(), watch: false, files: false, hz: false, any_os: false, pad: false, no_links: false, fixes: false, glass: "app".into(), tweaks: vec![] } } }
 #[derive(Clone, Serialize, Deserialize, Default, Debug, PartialEq)]
 #[serde(default)]
 pub struct Tweak { pub name: String, pub path: String }

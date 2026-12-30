@@ -46,6 +46,7 @@ fn pkcs8(p: &str) -> Option<Vec<u8>> {
 }
 
 // ---- provisioning profiles ----
+pub static HERE: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
 #[derive(Clone, Debug, Default)]
 pub struct Profile { pub raw: Vec<u8>, pub d: Dict, pub name: String, pub uuid: String, pub team: String, pub team_name: String, pub app_id: String, pub expires: i64, pub all: bool, pub devices: Vec<String>, pub certs: Vec<Vec<u8>>, pub ents: Dict }
 impl Profile {
@@ -59,6 +60,8 @@ impl Profile {
     pub fn debug(&self) -> bool { self.ents.get("get-task-allow").and_then(|v| v.as_boolean()).unwrap_or(false) }
     pub fn kind(&self) -> &'static str { if self.all { "Enterprise certificate" } else if !self.devices.is_empty() { if self.debug() { "Development certificate" } else { "Ad hoc certificate" } } else { "App Store certificate" } }
     pub fn covers(&self, udid: &str) -> bool { self.all || self.devices.iter().any(|d| d.eq_ignore_ascii_case(udid)) }
+    /// Sure to be for other phones: this app runs here, so this iPhone is one its own profile lists; if none of those is in this one, neither is this iPhone.
+    pub fn elsewhere(&self) -> bool { !self.all && HERE.get().is_some_and(|h| !h.is_empty() && !h.iter().any(|d| self.covers(d))) }
     pub fn has_cert(&self, der: &[u8]) -> bool { self.certs.iter().any(|c| c == der) }
     /// What apps signed with it may use, in words.
     pub fn grants(&self) -> Vec<String> {
@@ -119,7 +122,7 @@ pub fn nested_id(old: &str, new: &str, cur: &str) -> String {
 pub fn describe(sg: &mut Signer, id: &Identity, p: &Profile, udid: &str) {
     let i = info(&id.cert()).unwrap_or_default(); sg.kind = "cert".into(); sg.team = if p.team_name.is_empty() { i.org.clone() } else { p.team_name.clone() }; sg.team_id = p.team.clone();
     sg.title = if sg.team.is_empty() { i.cn.split(':').next_back().unwrap_or("Certificate").trim().into() } else { sg.team.clone() }; sg.sort = p.kind().into(); sg.app_id = p.pattern().into(); sg.devices = p.devices.len(); sg.expires = if p.expires > 0 { p.expires.min(i.expires) } else { i.expires }; sg.grants = p.grants(); sg.debug = p.debug(); sg.serial = i.serial;
-    if sg.status != "revoked" { sg.status = if sg.expires < now() { "expired" } else if !udid.is_empty() && !p.covers(udid) { "device" } else { "valid" }.into(); }
+    if sg.status != "revoked" { sg.status = if sg.expires < now() { "expired" } else if (!udid.is_empty() && !p.covers(udid)) || p.elsewhere() { "device" } else { "valid" }.into(); }
 }
 
 // ---- is it still good? ----

@@ -41,4 +41,8 @@ def name_follows_the_look():
 @test
 def survives_a_restart(): setup(); call('settings', skin='rain'); time.sleep(.3); restart(wipe=False); assert state()['settings']['skin'] == 'rain'; call('settings', skin='ruby'); assert state()['settings']['skin'] == 'ruby'
 
+@test
+def certificate_for_other_phones_without_pairing():
+    s, d, f = installed_copy('Dev'); o = add('Other', '1'); g = next(x for x in state()['signers'] if x['id'] == o); assert g['status'] == 'device', g; g = next(x for x in state()['signers'] if x['id'] == s); assert g['status'] == 'valid', g
+    call('cert.check', id=s); assert next(x for x in state()['signers'] if x['id'] == s)['status'] == 'valid'
 run()

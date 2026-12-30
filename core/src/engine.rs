@@ -25,7 +25,7 @@ pub fn start(dir: PathBuf, app: AppInfo) {
 }
 /// RubyStore's own entry in the list, from the profile it was installed with.
 fn own_record(st: &mut Store, a: &AppInfo) {
-    let Some(p) = std::fs::read(a.path.join("embedded.mobileprovision")).ok().and_then(|b| Profile::parse(&b)) else { return }; let when = a.path.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs() as i64).unwrap_or(now());
+    let Some(p) = std::fs::read(a.path.join("embedded.mobileprovision")).ok().and_then(|b| Profile::parse(&b)) else { return }; let _ = cert::HERE.set(if p.all { vec![] } else { p.devices.clone() }); let when = a.path.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs() as i64).unwrap_or(now());
     let cert = read_plist_file(&a.path.join("Info.plist")).and_then(|i| own_cert(&a.path.join(s(&i, "CFBundleExecutable")))).map(|c| hex(&sha256(&c))).unwrap_or_default(); if st.phone.udid.is_empty() && p.devices.len() == 1 { st.phone.udid = p.devices[0].clone() }
     let signer = st.signers.iter().find(|s| s.team_id == p.team && (s.apple() || p.all || !p.debug())).or_else(|| st.signers.iter().find(|s| s.team_id == p.team)).map(|s| s.id.clone()).unwrap_or_default();
     let old = st.installed.iter().find(|x| x.me).cloned(); let same = old.as_ref().is_some_and(|o| o.cert == cert && (o.installed - when).abs() < 5 && o.bundle == a.bundle); let mut n = old.unwrap_or_default();
