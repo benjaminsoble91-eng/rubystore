@@ -128,10 +128,12 @@ A.answer = v => { quiet(call('answer', { id: S.ask && S.ask.id, value: v })); ui
 A.code = (v, el) => { ui.f.code = v.replace(/\D/g, '').slice(0, 6); el.value = ui.f.code; draw(); if (ui.f.code.length === 6) { const c = ui.f.code; el.blur(); setTimeout(() => A.answer(c), 120); } };
 A.state = () => {
   const open = ui.sheets.some(s => s.n === 'ask'); if (S.ask && !open) sheet('ask', null, { lock: true }); if (!S.ask && open) { shut('ask'); ui.f.code = ''; } if (S.ask && ui.f.askId !== S.ask.id) { ui.f.askId = S.ask.id; ui.f.code = ''; }
+  // a setup coming over from another copy: out of the welcome screen, and show it happening
+  const mv = S.jobs.find(j => j.kind === 'move' && ui.f.mv !== j.id); if (mv) { ui.f.mv = mv.id; ui.onb = null; while (ui.sheets.length) shut(); sheet('job', mv.id); }
   const p = S.pair || {}; if (p.state === 'done' && ui.onb && ui.onb.step === 'pair') { O({ step: 'done' }); quiet(call('pair.reset')); }
   const th = S.settings.theme, de = document.documentElement; de.dataset.skin = rainy() ? 'rain' : 'ruby'; document.title = brand(); for (const x of S.installed) if (x.self) x.name = brand(); if (th === 'light' || th === 'dark') { de.dataset.theme = th; ui.themed = 1; } else if (ui.themed) { delete de.dataset.theme; ui.themed = 0; }
   const k = S.sources.map(s => s.url + s.updated).join(); if (k !== cat.key) { cat.key = k; if (ui.tab === 'browse' || cat.items) loadCat(); }
-  if (!ui.booted) { ui.booted = 1; if (!S.setup.done) ui.onb = { step: 'welcome' }; document.documentElement.classList.add('ready'); }
+  if (!ui.booted) { ui.booted = 1; if (!S.setup.done && !S.signers.length) ui.onb = { step: 'welcome' }; document.documentElement.classList.add('ready'); }
 };
 // pairing and connection
 A.pairStart = () => quiet(act('pair.start')); A.pairDone = () => { shut('pair'); quiet(call('pair.reset')); }; V.sheets.pair.close = () => { const s = (S.pair || {}).state; if (s && s !== 'done' && s !== 'idle') quiet(call('pair.stop')); };
