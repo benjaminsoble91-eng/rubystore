@@ -1,0 +1,61 @@
+[package]
+name = "rubycore"
+version = "1.0.0"
+edition = "2024"
+description = "RubyStore's engine: signs apps with an Apple ID or a certificate and installs them on the iPhone it runs on"
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[[bin]]
+name = "rubydev"
+path = "src/bin/rubydev.rs"
+required-features = ["dev"]
+
+[features]
+dev = ["dep:ureq", "dep:tungstenite"]
+
+[dependencies]
+idevice = { path = "../vendor/idevice", default-features = false, features = ["ring", "remote_pairing", "tunnel_tcp_stack", "core_device_proxy", "rsd", "tcp", "pair", "installation_proxy", "afc", "house_arrest", "misagent", "heartbeat"] }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "sync", "io-util", "fs", "macros"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+plist = "1.8"
+base64 = "0.22"
+libc = "0.2"
+tracing = "0.1"
+sha1 = "0.10"
+sha2 = "0.10"
+hmac = "0.12"
+pbkdf2 = "0.12"
+aes = "0.8"
+cbc = { version = "0.1", features = ["alloc"] }
+aes-gcm = "0.10"
+num-bigint = "0.4"
+des = "0.8"
+rc2 = "0.8"
+x509-cert = { version = "0.2", default-features = false }
+der = { version = "0.7", features = ["alloc", "oid"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+tar = { version = "0.4", default-features = false }
+flate2 = "1"
+lzma-rs = { version = "0.3", features = ["raw_decoder"] }
+ruzstd = "0.8"
+png = "0.18"
+ureq = { version = "2", default-features = false, features = ["json"], optional = true }
+tungstenite = { version = "0.24", default-features = false, features = ["handshake"], optional = true }
+
+[dev-dependencies]
+idevice-srp = "0.6"
+
+[build-dependencies]
+cc = { version = "1", features = ["parallel"] }
+
+[profile.dev]
+opt-level = 1
+[profile.release]
+opt-level = 2
+lto = "thin"
+codegen-units = 4
+panic = "unwind"
+strip = "debuginfo"

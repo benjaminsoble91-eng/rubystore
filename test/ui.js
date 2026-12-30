@@ -1,0 +1,34 @@
+// The real screens against the real engine: taps through first run, signing in, adding, installing, browsing, settings.
+const run = require('../test-ui.js'), fs = require('fs'), path = require('path'), http = require('http');
+const W = '/tmp/ruby/web/', R = 'http://127.0.0.1:8780', F = 'http://127.0.0.1:8700';
+const post = (u, d) => new Promise((ok, no) => { const r = http.request(u, { method: 'POST' }, x => { let b = ''; x.on('data', c => b += c); x.on('end', () => ok(b ? JSON.parse(b) : null)); }); r.on('error', no); r.end(JSON.stringify(d)); });
+const pick = (...f) => post(R + '/__pick', f.map(n => { fs.mkdirSync('/tmp/ruby/pick', { recursive: true }); const d = '/tmp/ruby/pick/' + Date.now() + '-' + path.basename(n); fs.copyFileSync(W + n, d); return { name: path.basename(n), path: d }; }));
+const only = process.argv[2];
+module.exports = { run, post, pick, R, F };
+if (require.main === module) run(async (p, shot) => {
+  const RAIN = process.argv.includes('rain'), NAME = RAIN ? 'Ra1nstore' : 'RubyStore'; if (RAIN) { await p.evaluate(() => call('settings', { skin: 'rain' })); await p.waitForTimeout(500); }
+  const tap = async t => { const l = p.locator(t).last(); await l.waitFor({ state: 'visible', timeout: 15000 }); await l.tap(); await p.waitForTimeout(330); }, see = (t, ms) => p.getByText(t, { exact: false }).last().waitFor({ state: 'visible', timeout: ms || 15000 }), T = x => `text="${x}"`;
+  await see('Get started'); await tap(T('Get started')); await see('How do you want to sign apps?');
+  await pick('Northwind.p12', 'Northwind.mobileprovision'); await tap('.choice:has-text("Certificate")'); await see('Certificate password'); await shot('e1_pw');
+  await p.fill('#cp', 'nope'); await tap(T('Add certificate')); await see('does not open'); await shot('e2_pwbad'); await p.fill('#cp', 'sesame'); await tap(T('Add certificate')); await see('You are all set'); await shot('e3_done'); await tap(T('Start using ' + NAME));
+  await see('Nothing installed yet'); await shot('e4_empty');
+  // add an app and install it with the certificate
+  await pick('Kite-Notes-2.4.ipa'); await tap('.dock .add'); await tap(T('Choose a file')); await see('Sign with'); await see('Kite Notes'); await shot('e5_sheet'); await tap('.item:has-text("Customize")'); await p.waitForTimeout(400); await pick('SaveSync.dylib'); await tap('.item:has-text("Add a tweak")'); await see('SaveSync.dylib'); await p.fill('#o-name', 'Kite+'); await shot('e6_custom'); await tap('.page:last-of-type .back'); await see('2 changes'); await tap('.sheet .btn:has-text("Install")');
+  await see('Kite+'); await p.waitForTimeout(1500); await shot('e7_job');
+  // the job waits for iOS's installer: hand the app over the way iOS fetches it
+  const nat = await post(R + '/__native', {}); const o = nat.native.find(x => x.what === 'open.url'); if (!o) throw new Error('installer was not asked');
+  const man = decodeURIComponent(o.with.url.split('&url=')[1]); const x = await new Promise(ok => http.get(F + '/' + man.split('://')[1], r => { let b = ''; r.on('data', c => b += c); r.on('end', () => ok(b)); })); const ipa = x.match(/http:\/\/127\.0\.0\.1:\d+\/\w+\.ipa/)[0]; const n = await new Promise(ok => http.get(ipa, r => { let n = 0; r.on('data', c => n += c.length); r.on('end', () => ok(n)); })); if (n < 1000) throw new Error('no file');
+  await see('Kite+ is installed', 20000); await shot('e8_installed'); await tap(T('Done')); await see('Installed'); await shot('e9_apps');
+  await tap(RAIN ? '.spot:has-text("Kite+")' : '.row:has-text("Kite+")'); await see('Bundle ID'); await shot('e10_app'); await tap('.page .back');
+  // browse
+  await tap('.dock nav button:has-text("Browse")'); await see('Add a source'); await shot('e11_browse0'); await tap(T('Add a source')); await p.fill('#su', 'https://orchard.example/nothing.json'); await tap(T('Add source')); await see('HTTP 404'); await shot('e12_srcbad'); await p.fill('#su', 'orchard.example/apps.json'); await p.evaluate(() => { document.querySelector('#su').type = 'text'; }); await tap(T('Add source')); await see('Open Orchard'); await see('Pocket Arcade'); await shot('e13_browse');
+  await p.fill('input[type=search]', 'music'); await see('Tidepool'); await p.waitForTimeout(300); await shot('e14_search'); await tap('.row:has-text("Tidepool") .main'); await see('Versions'); await shot('e15_cat'); await tap('.page .back'); await p.fill('input[type=search]', '');
+  // an Apple ID, from Settings
+  await tap('.dock nav button:has-text("Settings")'); await shot('e16_settings'); await tap('.item:has-text("Add a signer")'); await tap('.sheet .item:has-text("Apple ID")'); await p.fill('#ae', 'eugene@example.com'); await p.fill('#ap', 'wrong'); await tap('.sheet .btn'); await see('did not accept'); await shot('e17_loginbad'); await p.fill('#ap', 'hunter2'); await tap('.sheet .btn'); await see('Apple devices'); await shot('e18_code'); await p.locator('.sheet input[inputmode=numeric]').last().fill('111111'); await see('not right'); await shot('e19_codebad'); await p.locator('.sheet input[inputmode=numeric]').last().fill('123456'); await see('Pair', 15000); await p.waitForTimeout(700); await shot('e20_pair');
+  await p.evaluate(() => { while (ui.sheets.length) shut(); }); await p.waitForTimeout(400); await tap('.item:has-text("eugene@example.com")'); await see('App IDs'); await see('None in use'); await shot('e21_apple'); await tap('.page .back');
+  await tap('.item:has-text("Check-up")'); await tap(T('Start')); await see('Free space'); await shot('e22_checkup'); await tap('.page .back'); await tap('.item:has-text("Connection")'); await p.waitForTimeout(400); await shot('e23_conn'); await tap('.page .back'); await tap('.item:has-text("Logs")'); await see('Signed in'); await shot('e24_logs'); await tap('.page .back'); await tap('.item:has-text("Storage")'); await see('App files'); await shot('e25_storage'); await tap('.page .back');
+  // a file opened from another app
+  const d = '/tmp/ruby/pick/x' + Date.now() + '.ipa'; fs.copyFileSync(W + 'Lantern-5.1.ipa', d); await post(R + '/call', { m: 'opened', p: { name: 'Lantern.ipa', path: d } }); await see('Lantern'); await see('Sign with'); await shot('e26_opened'); await tap('.sheet .item:has-text("Northwind")'); await tap(T('Sign and save the file instead')); await see('Lantern is signed'); await shot('e27_saved'); await tap(T('Done')); await see('Ready to install');
+  // an Apple ID install without a pairing says what to do
+  await tap('.row:has-text("Lantern") .mini'); await tap('.sheet .item:has-text("eugene@example.com")'); await p.waitForTimeout(300); await shot('e28_applesheet'); await tap('.sheet .btn:has-text("Install")'); await see('Not paired yet'); await shot('e29_failed'); await tap('.sheet .btn'); await p.waitForTimeout(600); await shot('e30_fix');
+}, { url: R + '/', q: '', settle: 420, h: +process.env.H || 956, w: +process.env.WD || 440, dark: !!process.env.DARK });

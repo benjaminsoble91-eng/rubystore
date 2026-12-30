@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CreationDate</key>
+	<date>2026-12-30T00:00:00Z</date>
+	<key>DeveloperCertificates</key>
+	<array>
+		<data>
+		MIIDhTCCAm2gAwIBAgIIEjRWeJCrze8wDQYJKoZIhvcNAQELBQAwdTFEMEIG
+		A1UEAww7QXBwbGUgV29ybGR3aWRlIERldmVsb3BlciBSZWxhdGlvbnMgQ2Vy
+		dGlmaWNhdGlvbiBBdXRob3JpdHkxCzAJBgNVBAsMAkczMRMwEQYDVQQKDApB
+		cHBsZSBJbmMuMQswCQYDVQQGEwJVUzAeFw0yNjEyMDEwMDAwMDBaFw0yNzEy
+		MDEwMDAwMDBaMIGPMRowGAYKCZImiZPyLGQBAQwKQUJDREUxMjM0NTE7MDkG
+		A1UEAwwyQXBwbGUgRGV2ZWxvcG1lbnQ6IHRlc3RlckBleGFtcGxlLmNvbSAo
+		QUJDREUxMjM0NSkxEzARBgNVBAsMClRFQU0xMjM0NTYxEjAQBgNVBAoMCVRl
+		c3QgVXNlcjELMAkGA1UEBhMCVVMwggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAw
+		ggEKAoIBAQC8GjE0MtbV7+a//Z9hCksIoisY9nBCIOk9a5vmhryDUkxVn77a
+		xrXJyxAVHjB6UGfuHziDOfT20EBgnBReKJZuMFLj8GVJo+67So1JMKWHYDiJ
+		CKu6rY1lldZSm8OkA2xCgXYUvkMX4VNWDRRuFPxgbQOcDZKKj2z4tMoVx8jn
+		NkQDaHS2z51IIQAux5ozm9yZd3vkJcdLBI7ppN0t5AO14rZaO4b5ipoAotPR
+		2JF4IBQuGsnDPy+0A9yD8aVsGwBIWKh9HFNWPnDVWyi5ds4rXpvDWH8UsEx6
+		7LkWpvCLdncE3bzYBe6qer1QhUiAp6CshhPzhk5QHZl/dBN9Bz7zAgMBAAEw
+		DQYJKoZIhvcNAQELBQADggEBAFB8DTXbBcMGiQo0VqnztmcQpnC8IgYM22/t
+		NEpgm2NmK2HpbBX6RlJHnTxHhib67/iU2RMCKkuHx6biZbUnD6HaxP/rqM0/
+		VQvLunUCCV3N//d0H/9LNf63e9tomi3UPCbNT6jZjbArrXNs9XxbpLh8b2KY
+		u6c/8tdEiPw3VTxo2AKDt2EN4/D7GNIGFNUdkATH07WAM4xxhsCLhCR5vxwY
+		ObUX1a35MJpIxONCSFs/mEgF9EOoihafbu4peNkwKBCBb388GaYdW47fPlM+
+		90JFvTK5bfDJkzt3lllLN/BtwNGIcFkAkdpr7o1+DIZEZECR0zyJ0k95Y9eN
+		JAJbyqE=
+		</data>
+	</array>
+	<key>Entitlements</key>
+	<dict>
+		<key>application-identifier</key>
+		<string>TEAM123456.com.test.app</string>
+		<key>com.apple.developer.team-identifier</key>
+		<string>TEAM123456</string>
+		<key>com.apple.security.application-groups</key>
+		<array>
+			<string>group.com.test.TEAM123456</string>
+		</array>
+		<key>get-task-allow</key>
+		<true/>
+		<key>keychain-access-groups</key>
+		<array>
+			<string>TEAM123456.*</string>
+			<string>com.apple.token</string>
+		</array>
+	</dict>
+	<key>ExpirationDate</key>
+	<date>2027-01-06T00:00:00Z</date>
+	<key>Name</key>
+	<string>test</string>
+	<key>ProvisionedDevices</key>
+	<array>
+		<string>00008150-000000000000001C</string>
+	</array>
+	<key>TeamIdentifier</key>
+	<array>
+		<string>TEAM123456</string>
+	</array>
+	<key>UUID</key>
+	<string>12345678-1234-1234-1234-123456789012</string>
+</dict>
+</plist>
